@@ -1,0 +1,40 @@
+# Dropline as a systemd service.
+#
+#   sudo cp deploy/dropline.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now dropline
+#
+# Expects the binary at /opt/dropline/dropline and the assets at /opt/dropline/public.
+
+[Unit]
+Description=Dropline shared clipboard
+Documentation=https://github.com/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/dropline
+ExecStart=/opt/dropline/dropline
+Restart=on-failure
+RestartSec=2
+
+Environment=PORT=4040
+Environment=TTL_MINUTES=180
+Environment=MAX_FILE_MB=200
+Environment=RUST_LOG=info
+
+# Dropline needs nothing outside its own directory.
+DynamicUser=yes
+StateDirectory=dropline
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
