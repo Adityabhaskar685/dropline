@@ -115,6 +115,8 @@ pub struct Snapshot {
     pub files: Vec<FileMeta>,
     /// Idle lifetime in minutes, so the UI can show and edit it.
     pub ttl_minutes: u64,
+    /// Per-upload cap in bytes, so a client can refuse before sending.
+    pub max_file: usize,
     /// True once a device has claimed the room, which puts everyone else in
     /// read-only mode.
     pub claimed: bool,
@@ -164,6 +166,12 @@ impl AppState {
         self.rooms.get(name)
     }
 
+    /// Collect expired rooms now. Moka only evicts while the cache is in use, so
+    /// on a quiet server nothing else would delete their files.
+    pub fn sweep(&self) {
+        self.rooms.run_pending_tasks();
+    }
+
     /// Reset a room's idle clock. Called on the SSE heartbeat so a room with a
     /// connected-but-silent viewer stays alive.
     pub fn touch(&self, name: &str) {
@@ -177,6 +185,7 @@ impl AppState {
                 updated: 0,
                 files: Vec::new(),
                 ttl_minutes: self.cfg.default_ttl.as_secs() / 60,
+                max_file: self.cfg.max_file,
                 claimed: false,
                 client,
             };
@@ -187,6 +196,7 @@ impl AppState {
             updated: room.updated,
             files: room.files.clone(),
             ttl_minutes: room.ttl.as_secs() / 60,
+            max_file: self.cfg.max_file,
             claimed: room.owner.is_some(),
             client,
         }

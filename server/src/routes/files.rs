@@ -1,5 +1,7 @@
 //! File upload, download and removal.
 
+use std::path::PathBuf;
+
 use actix_files::NamedFile;
 use actix_web::http::header::{ContentDisposition, DispositionParam, DispositionType};
 use actix_web::{HttpRequest, HttpResponse, Responder, delete, get, post, web};
@@ -19,6 +21,24 @@ fn header(req: &HttpRequest, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// A blob still being written. Dropping it deletes the file, so an upload that
+/// fails or is abandoned by the client leaves nothing behind.
+struct Partial(Option<PathBuf>);
+
+impl Partial {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// Raw body upload, filename carried in `X-Filename`. Deliberately not
 /// multipart: the browser can `fetch(body: file)` directly, and the bytes go
 /// to disk a chunk at a time, so a 200 MB file never lands in memory.
@@ -30,6 +50,13 @@ async fn upload(
     state: web::Data<AppState>,
 ) -> actix_web::Result<HttpResponse> {
     let name = room.into_inner();
+
+    // Refuse an oversized upload before it can claim the room.
+    let declared = header(&req, "content-length").and_then(|raw| raw.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > state.cfg.max_file) {
+        return Ok(HttpResponse::PayloadTooLarge().json(json!({ "error": "too large" })));
+    }
+
     let issued = match auth::authorize(&state, &req, &name) {
         Ok(issued) => issued,
         Err(refusal) => return Ok(*refusal),
@@ -39,6 +66,7 @@ async fn upload(
     let stored = state.cfg.data_dir.join(&id);
 
     let mut out = tokio::fs::File::create(&stored).await?;
+    let partial = Partial(Some(stored.clone()));
     let mut size: usize = 0;
 
     while let Some(chunk) = payload.next().await {
@@ -46,9 +74,8 @@ async fn upload(
         size += chunk.len();
 
         if size > state.cfg.max_file {
-            drop(out);
-            let _ = tokio::fs::remove_file(&stored).await;
-            return Ok(HttpResponse::PayloadTooLarge().json(json!({ "error": "too large" })));
+            return Ok(HttpResponse::PayloadTooLarge()
+                .json(json!({ "error": "too large", "token": issued })));
         }
         out.write_all(&chunk).await?;
     }
@@ -67,6 +94,7 @@ async fn upload(
     };
 
     state.commit(&name, None, move |room| room.files.push(meta));
+    partial.keep();
     Ok(HttpResponse::Ok().json(json!({ "ok": true, "id": id, "token": issued })))
 }
 

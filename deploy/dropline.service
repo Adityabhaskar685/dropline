@@ -20,7 +20,7 @@ Restart=on-failure
 RestartSec=2
 
 Environment=PORT=4040
-Environment=TTL_MINUTES=180
+Environment=TTL_MINUTES=10
 Environment=MAX_FILE_MB=200
 Environment=RUST_LOG=info
 

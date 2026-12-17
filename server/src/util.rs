@@ -1,5 +1,6 @@
 //! Small helpers shared across routes.
 
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_ms() -> u128 {
@@ -41,4 +42,22 @@ pub fn safe_filename(raw: &str) -> String {
     } else {
         trimmed.chars().take(200).collect()
     }
+}
+
+/// Delete blobs left by a previous run. Rooms live in memory, so at startup no
+/// room refers to them. Only names this server generates are touched.
+pub fn remove_orphans(data_dir: &Path) -> std::io::Result<usize> {
+    let mut removed = 0;
+    for entry in std::fs::read_dir(data_dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let generated = name
+            .to_str()
+            .is_some_and(|n| n.len() == 32 && n.bytes().all(|b| b.is_ascii_hexdigit()));
+        if generated && entry.file_type()?.is_file() {
+            std::fs::remove_file(entry.path())?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }

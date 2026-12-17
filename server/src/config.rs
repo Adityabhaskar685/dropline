@@ -35,7 +35,7 @@ impl Config {
 
         Self {
             port: env_num("PORT", 4040),
-            default_ttl: Duration::from_secs(env_num::<u64>("TTL_MINUTES", 180) * 60),
+            default_ttl: Duration::from_secs(env_num::<u64>("TTL_MINUTES", 10) * 60),
             ttl_range: (
                 env_num("MIN_TTL_MINUTES", 5),
                 env_num("MAX_TTL_MINUTES", 10_080),

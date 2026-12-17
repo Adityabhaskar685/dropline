@@ -11,6 +11,14 @@ third of a second after you stop typing.
 One device owns a room and everyone else views it — see [Who can
 edit](#who-can-edit).
 
+<p>
+  <img src="docs/laptop.png" alt="Dropline on a laptop: the shared text on the left, files and the expiry setting on the right" width="72%">
+  <img src="docs/phone.png" alt="The same room open view-only on a phone, in the dark theme" width="23%">
+</p>
+
+The laptop owns this room, so it can edit. The phone has the same room open and can copy
+the text and download the files.
+
 ---
 
 ## Quick start
@@ -120,10 +128,9 @@ are the container's own, so use the host's address instead.
 
 ### Restarts
 
-Rooms live in memory. Restarting Dropline drops every room: its text, its file list and
-its owner. The uploaded files themselves are left behind in `data/`, where nothing
-refers to them and nothing cleans them up. While Dropline is stopped it is safe to empty
-that directory.
+Rooms live in memory. Restarting Dropline drops every room: its text, its files and its
+owner. On startup it deletes the uploads a previous run left in `data/`, so do not point
+two running copies at the same directory.
 
 ### Firewall
 
@@ -141,7 +148,7 @@ Every setting is an environment variable.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `4040` | Listen port |
-| `TTL_MINUTES` | `180` | Idle lifetime for a newly created room |
+| `TTL_MINUTES` | `10` | Idle lifetime for a newly created room |
 | `MIN_TTL_MINUTES` | `5` | Floor a client may choose |
 | `MAX_TTL_MINUTES` | `10080` | Ceiling a client may choose (7 days) |
 | `MAX_FILE_MB` | `200` | Per-upload cap |
@@ -153,7 +160,8 @@ for anything larger.
 
 Each room also carries its own expiry, chosen from the **Clears after** control in the
 UI and held inside the `MIN_TTL_MINUTES`/`MAX_TTL_MINUTES` bounds. It is idle time, not
-total time: the clock resets whenever anyone reads or writes the room.
+total time: the clock resets whenever anyone reads or writes the room, and an open
+browser tab counts as use. Expired rooms and their files are collected every 30 seconds.
 
 ---
 
@@ -179,7 +187,7 @@ event stream.
 A viewer's window keeps everything it can legitimately use — the text, the copy button,
 file downloads and file links — and loses the controls it cannot: the text box becomes
 read-only, and paste, clear, upload, delete and the expiry control all disappear. A
-**View only** badge sits in the header.
+**View only** label sits beside the clipboard heading.
 
 Two consequences worth knowing:
 
@@ -187,12 +195,20 @@ Two consequences worth knowing:
   room in a private window, means that device is no longer the owner. The room cannot be
   reclaimed while it exists — use a different room name, or wait for it to expire.
 - **An unclaimed room belongs to whoever writes first.** If you share a link before
-  putting anything in the room, the person you sent it to can claim it, even just by
-  clicking into the text box and out again. Put your content in first, then share.
+  putting anything in the room, the person you sent it to can claim it. Put your content
+  in first, then share.
 
 ---
 
-## Sharing a file
+## Sharing files and folders
+
+**Choose files** takes any type, including `.zip`, `.tar` and `.tar.gz`, and stores it
+unchanged. **Choose folder** packs the folder into a single uncompressed `.zip` in your
+browser and uploads that, so other devices get one download with the structure intact.
+Files and folders can also be dropped anywhere on the page.
+
+`MAX_FILE_MB` applies to each file, and to a folder as a whole. Empty folders are not
+included. Some phone browsers cannot pick folders; share an archive from those instead.
 
 Uploading broadcasts a new snapshot, so the file appears on every device in the room
 immediately. The link button beside each file copies a direct URL:
@@ -210,6 +226,8 @@ previews in the browser; everything else downloads.
       index.html
       app.css
       app.js
+      zip.js           packs a folder into a zip in the browser
+    docs/              README screenshots
     server/src/
       main.rs          bootstrap, banner, server wiring
       config.rs        environment configuration
@@ -258,10 +276,12 @@ and copy nothing.
 the room's own TTL and the hooks fire on read as well as write, so the effect is
 time-to-idle. The SSE heartbeat touches the room every 25 seconds, so a room someone is
 watching is never collected out from under them. An `eviction_listener` deletes the blobs
-from disk when a room does expire.
+from disk when a room does expire. Moka evicts only while the cache is being used, so a
+background sweep runs every 30 seconds to make that happen on a quiet server too.
 
 **Uploads stream to disk** a chunk at a time via `tokio::fs`, so a 200 MB file never
-lands in memory and never blocks a worker thread.
+lands in memory and never blocks a worker thread. An upload that fails or is abandoned
+deletes its partial file.
 
 **One broadcast bus serves every room**; each SSE stream filters for its own name. A
 lagging subscriber drops frames, which is harmless — every frame is a full snapshot, so
@@ -274,9 +294,8 @@ over it in both directions. The choice is applied by a small inline script in `<
 before first paint, so the page never flashes the other theme.
 
 **No webfonts in the UI.** Dropline is expected to run on networks with no internet
-access, where a font link fails silently and the page falls back mid-design. Type is a
-system sans for the interface and a monospace face for everything that is data — the
-clipboard body, room names, addresses, byte counts.
+access, where a font link fails silently and the page falls back mid-design. Type is
+the system sans, with a monospace face for the clipboard body only.
 
 **One writer, many readers — deliberately.** Letting every device edit would make this a
 collaborative editor, which means conflict resolution: concurrent edits, offline
@@ -296,3 +315,9 @@ room name stops guessing, not eavesdropping.
 
 Uploaded filenames are stripped of path separators before use, and blobs
 are stored under generated UUIDs rather than user-supplied names.
+
+---
+
+## License
+
+[MIT](LICENSE)
